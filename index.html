@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Invoice Splitter</title>
+</head>
+<body>
+
+<h2>Upload merged invoice PDF</h2>
+<input type="file" id="pdfInput" />
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+/* IMPORTANT: configure worker */
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+</script>
+
+<script src="https://unpkg.com/pdf-lib/dist/pdf-lib.min.js"></script>
+<script>
+const INVOICE_REGEX =
+  /(Invoice\s*(Number|No\.?|#)?\s*[:\-]?\s*)([A-Za-z0-9\/\-]+)/i;
+
+document.getElementById("pdfInput").addEventListener("change", async (e) => {
+
+  const file = e.target.files[0];
+  if (!file) return;
+
+  const originalBuffer = await file.arrayBuffer();
+
+  /* CLONE the buffer so each library gets its own copy */
+  const readerBuffer = originalBuffer.slice(0);
+  const writerBuffer = originalBuffer.slice(0);
+
+  console.log("PDF loaded");
+
+  const pdfReader = await pdfjsLib.getDocument({data: readerBuffer}).promise;
+  const pdfWriter = await PDFLib.PDFDocument.load(writerBuffer);
+
+  let invoices = {};
+  let currentInvoice = "unknown";
+
+  for (let i = 1; i <= pdfReader.numPages; i++) {
+
+    const page = await pdfReader.getPage(i);
+    const textContent = await page.getTextContent();
+    const text = textContent.items.map(x => x.str).join(" ");
+
+    console.log("PAGE", i, text.substring(0,100));
+
+    const match = text.match(INVOICE_REGEX);
+    if (match) currentInvoice = match[3];
+
+    if (!invoices[currentInvoice]) invoices[currentInvoice] = [];
+    invoices[currentInvoice].push(i - 1);
+  }
+
+  console.log("Invoices detected:", invoices);
+
+  let delay = 0;
+
+  for (const invoiceNo in invoices) {
+
+    setTimeout(async () => {
+
+      const newPdf = await PDFLib.PDFDocument.create();
+      const pages = await newPdf.copyPages(pdfWriter, invoices[invoiceNo]);
+      pages.forEach(p => newPdf.addPage(p));
+
+      const bytes = await newPdf.save();
+      const blob = new Blob([bytes], {type:"application/pdf"});
+      const url = URL.createObjectURL(blob);
+
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `invoice_${invoiceNo}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+
+    }, delay);
+
+    delay += 1200;
+  }
+
+  alert("Invoices split. Check downloads.");
+});
+</script>
+
+</body>
+</html>
